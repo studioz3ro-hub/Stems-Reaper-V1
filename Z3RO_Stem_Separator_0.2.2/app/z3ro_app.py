@@ -13,7 +13,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
 APP_NAME = "Z3RO Stem Separator"
-VERSION = "0.2.5"
+VERSION = "0.2.6"
 
 # These are actual model filenames recognized by audio-separator.
 MODELS = {
@@ -21,6 +21,16 @@ MODELS = {
     "4 stems — Maior qualidade, mais lento": "htdemucs_ft.yaml",
     "6 stems — Voz, bateria, baixo, guitarra, piano e outros": "htdemucs_6s.yaml",
 }
+
+
+def configure_gui_stdio() -> None:
+    """Provide safe output streams for console-oriented libraries in a windowed EXE."""
+    # PyInstaller windowed builds may set stdout/stderr to None. tqdm (used
+    # while audio-separator downloads model metadata) expects a writable stream.
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
 
 
 def configure_ffmpeg() -> str:
@@ -103,7 +113,7 @@ class App:
         ttk.Separator(outer).pack(fill="x", pady=(20, 12))
         ttk.Label(outer, text="Na primeira utilização, o aplicativo precisa baixar o modelo de IA. Esse download pode ser grande. Depois, o modelo fica armazenado no computador.",
                   wraplength=660, foreground="#666").pack(anchor="w")
-        ttk.Label(outer, text="Versão 0.2.5 • Windows 10/11 64 bits • CPU",
+        ttk.Label(outer, text="Versão 0.2.6 • Windows 10/11 64 bits • CPU",
                   foreground="#777").pack(side="bottom", anchor="w", pady=(14, 0))
 
     def _choose_input(self):
@@ -148,6 +158,7 @@ class App:
 
     def _worker(self, src: Path, out: Path, model_file: str):
         try:
+            configure_gui_stdio()
             # Keep CPU use bounded for older dual-core machines.
             os.environ["OMP_NUM_THREADS"] = "2"
             os.environ["MKL_NUM_THREADS"] = "2"
@@ -249,6 +260,7 @@ def self_test() -> int:
 
 
 def main():
+    configure_gui_stdio()
     if "--self-test" in sys.argv:
         raise SystemExit(self_test())
     root = tk.Tk()
