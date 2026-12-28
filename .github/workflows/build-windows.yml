@@ -12,6 +12,9 @@ permissions:
 
 jobs:
   build:
+    defaults:
+      run:
+        working-directory: Z3RO_Stem_Separator_0.2.2
     runs-on: windows-latest
     timeout-minutes: 180
     steps:
