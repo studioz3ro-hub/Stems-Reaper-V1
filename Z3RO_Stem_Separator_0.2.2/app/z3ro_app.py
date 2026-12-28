@@ -13,7 +13,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
 APP_NAME = "Z3RO Stem Separator"
-VERSION = "0.2.6"
+VERSION = "0.2.7"
 
 # These are actual model filenames recognized by audio-separator.
 MODELS = {
@@ -113,7 +113,7 @@ class App:
         ttk.Separator(outer).pack(fill="x", pady=(20, 12))
         ttk.Label(outer, text="Na primeira utilização, o aplicativo precisa baixar o modelo de IA. Esse download pode ser grande. Depois, o modelo fica armazenado no computador.",
                   wraplength=660, foreground="#666").pack(anchor="w")
-        ttk.Label(outer, text="Versão 0.2.6 • Windows 10/11 64 bits • CPU",
+        ttk.Label(outer, text="Versão 0.2.7 • Windows 10/11 64 bits • CPU",
                   foreground="#777").pack(side="bottom", anchor="w", pady=(14, 0))
 
     def _choose_input(self):
@@ -185,12 +185,30 @@ class App:
             outputs = separator.separate(str(src))
 
             files = []
+            stem_names = {"bass": "Bass.wav", "drums": "Drums.wav",
+                          "other": "Other.wav", "vocals": "Vocals.wav"}
             for item in outputs or []:
                 candidate = Path(item)
                 if not candidate.is_absolute():
                     candidate = out / candidate
-                if candidate.is_file():
-                    files.append(str(candidate.resolve()))
+                if not candidate.is_file():
+                    continue
+
+                # Keep only the stem identity; remove source title and model suffix.
+                import re
+                match = re.search(r"\\((Bass|Drums|Other|Vocals)\\)", candidate.name, re.IGNORECASE)
+                if match:
+                    target = out / stem_names[match.group(1).lower()]
+                    if candidate.resolve() != target.resolve():
+                        if target.exists():
+                            raise FileExistsError(
+                                f"O arquivo {target.name} já existe na pasta de destino. "
+                                "Escolha uma pasta vazia para evitar sobrescrever stems anteriores."
+                            )
+                        candidate.rename(target)
+                        candidate = target
+                files.append(str(candidate.resolve()))
+
             self.events.put(("done", files, str(out.resolve())))
         except Exception:
             self.events.put(("error", traceback.format_exc()))
