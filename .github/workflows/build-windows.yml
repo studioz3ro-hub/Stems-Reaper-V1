@@ -45,5 +45,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Z3RO-Stem-Separator-Windows-x64
-          path: Z3RO_Stem_Separator_Windows_x64.zip
+          path: Z3RO_Stem_Separator_0.2.2/Z3RO_Stem_Separator_Windows_x64.zip
           if-no-files-found: error
