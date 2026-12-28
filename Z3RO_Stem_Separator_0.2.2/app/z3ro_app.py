@@ -7,12 +7,13 @@ import threading
 import traceback
 import subprocess
 import logging
+import shutil
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
 APP_NAME = "Z3RO Stem Separator"
-VERSION = "0.2.4"
+VERSION = "0.2.5"
 
 # These are actual model filenames recognized by audio-separator.
 MODELS = {
@@ -23,13 +24,23 @@ MODELS = {
 
 
 def configure_ffmpeg() -> str:
-    """Expose the bundled FFmpeg binary to libraries that locate it through PATH."""
+    """Expose the bundled FFmpeg as the exact ffmpeg.exe command expected by audio-separator."""
     import imageio_ffmpeg
 
-    ffmpeg_exe = Path(imageio_ffmpeg.get_ffmpeg_exe()).resolve()
-    if not ffmpeg_exe.is_file():
-        raise FileNotFoundError(f"FFmpeg bundled binary not found: {ffmpeg_exe}")
-    os.environ["PATH"] = str(ffmpeg_exe.parent) + os.pathsep + os.environ.get("PATH", "")
+    bundled_ffmpeg = Path(imageio_ffmpeg.get_ffmpeg_exe()).resolve()
+    if not bundled_ffmpeg.is_file():
+        raise FileNotFoundError(f"FFmpeg bundled binary not found: {bundled_ffmpeg}")
+
+    # audio-separator invokes the literal command "ffmpeg"; imageio-ffmpeg's
+    # bundled binary has a versioned filename. Copy it to a stable ffmpeg.exe.
+    ffmpeg_dir = app_data_dir() / "tools"
+    ffmpeg_dir.mkdir(parents=True, exist_ok=True)
+    ffmpeg_exe = ffmpeg_dir / "ffmpeg.exe"
+    if (not ffmpeg_exe.is_file()
+            or ffmpeg_exe.stat().st_size != bundled_ffmpeg.stat().st_size):
+        shutil.copy2(bundled_ffmpeg, ffmpeg_exe)
+
+    os.environ["PATH"] = str(ffmpeg_dir) + os.pathsep + os.environ.get("PATH", "")
     os.environ["IMAGEIO_FFMPEG_EXE"] = str(ffmpeg_exe)
     return str(ffmpeg_exe)
 
@@ -92,7 +103,7 @@ class App:
         ttk.Separator(outer).pack(fill="x", pady=(20, 12))
         ttk.Label(outer, text="Na primeira utilização, o aplicativo precisa baixar o modelo de IA. Esse download pode ser grande. Depois, o modelo fica armazenado no computador.",
                   wraplength=660, foreground="#666").pack(anchor="w")
-        ttk.Label(outer, text="Versão 0.2.4 • Windows 10/11 64 bits • CPU",
+        ttk.Label(outer, text="Versão 0.2.5 • Windows 10/11 64 bits • CPU",
                   foreground="#777").pack(side="bottom", anchor="w", pady=(14, 0))
 
     def _choose_input(self):
