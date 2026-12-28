@@ -10,7 +10,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
 APP_NAME = "Z3RO Stem Separator"
-VERSION = "0.2.2"
+VERSION = "0.2.3"
 
 # These are actual model filenames recognized by audio-separator.
 MODELS = {
@@ -18,6 +18,18 @@ MODELS = {
     "4 stems — Maior qualidade, mais lento": "htdemucs_ft.yaml",
     "6 stems — Voz, bateria, baixo, guitarra, piano e outros": "htdemucs_6s.yaml",
 }
+
+
+def configure_ffmpeg() -> str:
+    """Expose the bundled FFmpeg binary to libraries that locate it through PATH."""
+    import imageio_ffmpeg
+
+    ffmpeg_exe = Path(imageio_ffmpeg.get_ffmpeg_exe()).resolve()
+    if not ffmpeg_exe.is_file():
+        raise FileNotFoundError(f"FFmpeg bundled binary not found: {ffmpeg_exe}")
+    os.environ["PATH"] = str(ffmpeg_exe.parent) + os.pathsep + os.environ.get("PATH", "")
+    os.environ["IMAGEIO_FFMPEG_EXE"] = str(ffmpeg_exe)
+    return str(ffmpeg_exe)
 
 
 def app_data_dir() -> Path:
@@ -78,7 +90,7 @@ class App:
         ttk.Separator(outer).pack(fill="x", pady=(20, 12))
         ttk.Label(outer, text="Na primeira utilização, o aplicativo precisa baixar o modelo de IA. Esse download pode ser grande. Depois, o modelo fica armazenado no computador.",
                   wraplength=660, foreground="#666").pack(anchor="w")
-        ttk.Label(outer, text="Versão 0.2.1 • Windows 10/11 64 bits • CPU",
+        ttk.Label(outer, text="Versão 0.2.3 • Windows 10/11 64 bits • CPU",
                   foreground="#777").pack(side="bottom", anchor="w", pady=(14, 0))
 
     def _choose_input(self):
@@ -130,6 +142,8 @@ class App:
             import torch
             torch.set_num_threads(2)
 
+            ffmpeg_exe = configure_ffmpeg()
+            self.events.put(("status", f"FFmpeg integrado: {Path(ffmpeg_exe).name}. Carregando o motor de IA…"))
             from audio_separator.separator import Separator
             out.mkdir(parents=True, exist_ok=True)
             model_dir = app_data_dir() / "models"
@@ -197,12 +211,14 @@ class App:
 def self_test() -> int:
     """Smoke-test the frozen runtime without opening the graphical interface."""
     try:
+        ffmpeg_exe = configure_ffmpeg()
         import torch
         from audio_separator.separator import Separator
         print(f"Z3RO Stem Separator {VERSION}")
         print(f"Python: {sys.version.split()[0]}")
         print(f"PyTorch: {torch.__version__}")
         print("Audio Separator: import OK")
+        print(f"FFmpeg: {ffmpeg_exe}")
         print("Device: CPU (forced by this build)")
         return 0
     except Exception:
