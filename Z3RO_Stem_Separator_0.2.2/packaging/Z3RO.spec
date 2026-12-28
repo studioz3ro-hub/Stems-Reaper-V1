@@ -1,5 +1,8 @@
 # Build this spec on Windows x64 with the pinned requirements.
+from pathlib import Path
 from PyInstaller.utils.hooks import collect_all
+
+ROOT = Path(SPECPATH).resolve().parent.parent
 
 datas, binaries, hiddenimports = [], [], []
 for package in (
@@ -12,9 +15,16 @@ for package in (
     hiddenimports += h
 
 a = Analysis(
-    ["app/z3ro_app.py"], pathex=["."], binaries=binaries, datas=datas,
-    hiddenimports=hiddenimports, hookspath=[], hooksconfig={}, runtime_hooks=[],
-    excludes=["pytest", "IPython", "jupyter", "notebook"], noarchive=False,
+    [str(ROOT / "app" / "z3ro_app.py")],
+    pathex=[str(ROOT)],
+    binaries=binaries,
+    datas=datas,
+    hiddenimports=hiddenimports,
+    hookspath=[],
+    hooksconfig={},
+    runtime_hooks=[],
+    excludes=["pytest", "IPython", "jupyter", "notebook"],
+    noarchive=False,
     optimize=0,
 )
 pyz = PYZ(a.pure)
