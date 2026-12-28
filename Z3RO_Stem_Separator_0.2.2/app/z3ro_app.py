@@ -13,7 +13,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
 APP_NAME = "Z3RO Stem Separator"
-VERSION = "0.2.7"
+VERSION = "0.2.8"
 
 # These are actual model filenames recognized by audio-separator.
 MODELS = {
@@ -106,14 +106,17 @@ class App:
 
         self.go = ttk.Button(outer, text="SEPARAR MÚSICA", command=self._start)
         self.go.pack(fill="x", ipady=9)
-        self.progress = ttk.Progressbar(outer, mode="indeterminate")
-        self.progress.pack(fill="x", pady=(16, 9))
+        self.progress_value = tk.IntVar(value=0)
+        self.progress = ttk.Progressbar(outer, mode="determinate", maximum=100, variable=self.progress_value)
+        self.progress.pack(fill="x", pady=(16, 4))
+        self.progress_label = tk.StringVar(value="0%")
+        ttk.Label(outer, textvariable=self.progress_label, foreground="#666").pack(anchor="e")
         ttk.Label(outer, textvariable=self.status, wraplength=660).pack(anchor="w")
 
         ttk.Separator(outer).pack(fill="x", pady=(20, 12))
-        ttk.Label(outer, text="Na primeira utilização, o aplicativo precisa baixar o modelo de IA. Esse download pode ser grande. Depois, o modelo fica armazenado no computador.",
+        ttk.Label(outer, text="Na primeira utilização, o modelo de IA é baixado e armazenado no computador. Nas próximas separações, ele será reutilizado. Durante a preparação do modelo, a biblioteca não fornece percentual de download; a barra avança durante a inferência.",
                   wraplength=660, foreground="#666").pack(anchor="w")
-        ttk.Label(outer, text="Versão 0.2.7 • Windows 10/11 64 bits • CPU",
+        ttk.Label(outer, text="Versão 0.2.8 • Windows 10/11 64 bits • CPU",
                   foreground="#777").pack(side="bottom", anchor="w", pady=(14, 0))
 
     def _choose_input(self):
@@ -150,8 +153,9 @@ class App:
 
         self.busy = True
         self.go.config(state="disabled")
-        self.progress.start(12)
-        self.status.set("Preparando o motor de IA. O primeiro uso pode levar mais tempo para baixar o modelo…")
+        self.progress_value.set(0)
+        self.progress_label.set("Preparando…")
+        self.status.set("Preparando o motor de IA. Se for o primeiro uso, o modelo será baixado; essa etapa não oferece percentual confiável.")
         model_file = MODELS[self.model_label.get()]
         self.worker = threading.Thread(target=self._worker, args=(src, out, model_file), daemon=True)
         self.worker.start()
@@ -173,7 +177,7 @@ class App:
             model_dir = app_data_dir() / "models"
             model_dir.mkdir(parents=True, exist_ok=True)
 
-            self.events.put(("status", "Carregando o modelo de separação…"))
+            self.events.put(("status", "Verificando e carregando o modelo de IA. No primeiro uso, os arquivos do modelo serão baixados…"))
             separator = Separator(
                 output_dir=str(out),
                 output_format="WAV",
@@ -181,9 +185,36 @@ class App:
                 log_level=logging.INFO,
             )
             separator.load_model(model_filename=model_file)
-            self.events.put(("status", "Separando a música. O tempo depende da duração do áudio e do computador…"))
-            outputs = separator.separate(str(src))
 
+            # audio-separator 0.34.1 sets set_progress_bar=None in its Demucs adapter.
+            # Inject the adapter's chunk-progress callback at that call site.
+            from audio_separator.separator.architectures import demucs_separator as demucs_arch
+            original_apply_model = demucs_arch.apply_model
+            progress_state = {"value": 0}
+
+            def report_demucs_progress(start_value, chunk_progress):
+                try:
+                    value = int(max(0.0, min(0.99, float(start_value) + float(chunk_progress))) * 100)
+                except (TypeError, ValueError):
+                    return
+                value = max(progress_state["value"], value)
+                progress_state["value"] = value
+                self.events.put(("progress", value))
+
+            def apply_model_with_progress(*args, **kwargs):
+                if kwargs.get("set_progress_bar") is None:
+                    kwargs["set_progress_bar"] = report_demucs_progress
+                return original_apply_model(*args, **kwargs)
+
+            self.events.put(("status", "Modelo carregado. Iniciando separação por IA…"))
+            demucs_arch.apply_model = apply_model_with_progress
+            try:
+                outputs = separator.separate(str(src))
+            finally:
+                demucs_arch.apply_model = original_apply_model
+
+            self.events.put(("progress", 95))
+            self.events.put(("status", "Separação concluída. Organizando os quatro arquivos WAV…"))
             files = []
             stem_names = {"bass": "Bass.wav", "drums": "Drums.wav",
                           "other": "Other.wav", "vocals": "Vocals.wav"}
@@ -209,6 +240,7 @@ class App:
                         candidate = target
                 files.append(str(candidate.resolve()))
 
+            self.events.put(("progress", 100))
             self.events.put(("done", files, str(out.resolve())))
         except Exception:
             self.events.put(("error", traceback.format_exc()))
@@ -219,6 +251,10 @@ class App:
                 event = self.events.get_nowait()
                 if event[0] == "status":
                     self.status.set(event[1])
+                elif event[0] == "progress":
+                    value = max(0, min(100, int(event[1])))
+                    self.progress_value.set(value)
+                    self.progress_label.set(f"{value}%")
                 elif event[0] == "done":
                     self._finish()
                     files, out = event[1], event[2]
@@ -240,7 +276,6 @@ class App:
 
     def _finish(self):
         self.busy = False
-        self.progress.stop()
         self.go.config(state="normal")
 
     def _close(self):
@@ -264,6 +299,10 @@ def self_test() -> int:
         ffmpeg_version = (ffmpeg_check.stdout.splitlines() or ["FFmpeg version unavailable"])[0]
         import torch
         from audio_separator.separator import Separator
+        import inspect
+        from audio_separator.separator.architectures import demucs_separator as demucs_arch
+        if "set_progress_bar" not in inspect.signature(demucs_arch.apply_model).parameters:
+            raise RuntimeError("A versão do Demucs incluída não oferece o callback de progresso esperado.")
         print(f"Z3RO Stem Separator {VERSION}")
         print(f"Python: {sys.version.split()[0]}")
         print(f"PyTorch: {torch.__version__}")
