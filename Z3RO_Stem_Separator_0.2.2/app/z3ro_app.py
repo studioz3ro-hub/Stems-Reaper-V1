@@ -5,6 +5,7 @@ import sys
 import queue
 import threading
 import traceback
+import subprocess
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
@@ -212,13 +213,22 @@ def self_test() -> int:
     """Smoke-test the frozen runtime without opening the graphical interface."""
     try:
         ffmpeg_exe = configure_ffmpeg()
+        ffmpeg_check = subprocess.run(
+            [ffmpeg_exe, "-version"],
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=True,
+        )
+        ffmpeg_version = (ffmpeg_check.stdout.splitlines() or ["FFmpeg version unavailable"])[0]
         import torch
         from audio_separator.separator import Separator
         print(f"Z3RO Stem Separator {VERSION}")
         print(f"Python: {sys.version.split()[0]}")
         print(f"PyTorch: {torch.__version__}")
         print("Audio Separator: import OK")
-        print(f"FFmpeg: {ffmpeg_exe}")
+        print(f"FFmpeg executable: {ffmpeg_exe}")
+        print(ffmpeg_version)
         print("Device: CPU (forced by this build)")
         return 0
     except Exception:
