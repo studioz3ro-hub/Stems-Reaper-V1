@@ -6,12 +6,13 @@ import queue
 import threading
 import traceback
 import subprocess
+import logging
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
 APP_NAME = "Z3RO Stem Separator"
-VERSION = "0.2.3"
+VERSION = "0.2.4"
 
 # These are actual model filenames recognized by audio-separator.
 MODELS = {
@@ -91,7 +92,7 @@ class App:
         ttk.Separator(outer).pack(fill="x", pady=(20, 12))
         ttk.Label(outer, text="Na primeira utilização, o aplicativo precisa baixar o modelo de IA. Esse download pode ser grande. Depois, o modelo fica armazenado no computador.",
                   wraplength=660, foreground="#666").pack(anchor="w")
-        ttk.Label(outer, text="Versão 0.2.3 • Windows 10/11 64 bits • CPU",
+        ttk.Label(outer, text="Versão 0.2.4 • Windows 10/11 64 bits • CPU",
                   foreground="#777").pack(side="bottom", anchor="w", pady=(14, 0))
 
     def _choose_input(self):
@@ -155,7 +156,7 @@ class App:
                 output_dir=str(out),
                 output_format="WAV",
                 model_file_dir=str(model_dir),
-                log_level="INFO",
+                log_level=logging.INFO,
             )
             separator.load_model(model_filename=model_file)
             self.events.put(("status", "Separando a música. O tempo depende da duração do áudio e do computador…"))
