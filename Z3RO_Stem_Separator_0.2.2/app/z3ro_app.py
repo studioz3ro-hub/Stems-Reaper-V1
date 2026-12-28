@@ -196,7 +196,7 @@ class App:
 
                 # Keep only the stem identity; remove source title and model suffix.
                 import re
-                match = re.search(r"\\((Bass|Drums|Other|Vocals)\\)", candidate.name, re.IGNORECASE)
+                match = re.search(r"\((Bass|Drums|Other|Vocals)\)", candidate.name, re.IGNORECASE)
                 if match:
                     target = out / stem_names[match.group(1).lower()]
                     if candidate.resolve() != target.resolve():
