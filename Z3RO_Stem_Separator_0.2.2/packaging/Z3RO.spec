@@ -7,7 +7,7 @@ ROOT = Path(SPECPATH).resolve().parent
 datas, binaries, hiddenimports = [], [], []
 for package in (
     "audio_separator", "torch", "torchaudio", "onnxruntime", "yaml",
-    "soundfile", "librosa", "numpy", "pydub", "tqdm", "scipy",
+    "soundfile", "librosa", "numpy", "pydub", "tqdm", "scipy", "imageio_ffmpeg",
 ):
     d, b, h = collect_all(package)
     datas += d
