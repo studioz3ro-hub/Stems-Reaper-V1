@@ -8,6 +8,7 @@ import traceback
 import subprocess
 import logging
 import shutil
+import tempfile
 import json
 from pathlib import Path
 import tkinter as tk
@@ -311,6 +312,24 @@ def self_test() -> int:
         print(f"FFmpeg executable: {ffmpeg_exe}")
         print(ffmpeg_version)
         print("Device: CPU (forced by this build)")
+
+        # Verify the exact line-based protocol consumed by the REAPER Lua bridge.
+        with tempfile.TemporaryDirectory(prefix="z3ro_bridge_test_") as temp_dir:
+            status_path = Path(temp_dir) / ".z3ro_job.json"
+            expected_files = [
+                str(Path(temp_dir) / "Vocals.wav"),
+                str(Path(temp_dir) / "Drums.wav"),
+                str(Path(temp_dir) / "Bass.wav"),
+                str(Path(temp_dir) / "Other.wav"),
+            ]
+            write_reaper_status(status_path, "completed", 100, "bridge self-test", expected_files)
+            status_lines = status_path.with_suffix(".status").read_text(encoding="utf-8").splitlines()
+            file_lines = status_path.with_suffix(".files").read_text(encoding="utf-8").splitlines()
+            if "status=completed" not in status_lines or "progress=100" not in status_lines:
+                raise RuntimeError("REAPER status protocol self-test failed.")
+            if len(file_lines) != 4 or not all("|" in line for line in file_lines):
+                raise RuntimeError("REAPER stem file-map self-test failed.")
+        print("REAPER bridge status protocol: OK")
         return 0
     except Exception:
         traceback.print_exc()
