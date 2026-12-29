@@ -11,6 +11,7 @@ import shutil
 import tempfile
 import json
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
@@ -346,8 +347,12 @@ def write_reaper_status(status_file: Path, status: str, progress: int, message: 
                         files: list[str] | None = None) -> None:
     """Atomically publish a small JSON status file for the REAPER Lua bridge."""
     status_file.parent.mkdir(parents=True, exist_ok=True)
+    updated_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+    pid = os.getpid()
     payload = {
         "version": VERSION,
+        "pid": pid,
+        "updated_at": updated_at,
         "status": status,
         "progress": max(0, min(100, int(progress))),
         "message": message,
@@ -362,6 +367,8 @@ def write_reaper_status(status_file: Path, status: str, progress: int, message: 
     text_status = status_file.with_suffix(".status")
     safe_message = str(message).replace("\r", " ").replace("\n", " ").replace("|", "/")
     text_payload = (
+        f"pid={pid}\n"
+        f"updated_at={updated_at}\n"
         f"status={status}\n"
         f"progress={max(0, min(100, int(progress)))}\n"
         f"message={safe_message}\n"
@@ -382,7 +389,7 @@ def write_reaper_status(status_file: Path, status: str, progress: int, message: 
         os.replace(files_tmp, files_path)
 
 
-def run_reaper_job(src_text: str, out_text: str, model_file: str) -> int:
+def run_reaper_job(src_text: str, out_text: str, model_file: str, mode: int = 5) -> int:
     """Headless separation entry point controlled by the REAPER integration."""
     configure_gui_stdio()
     src = Path(src_text.strip('"')).expanduser().resolve()
@@ -405,6 +412,8 @@ def run_reaper_job(src_text: str, out_text: str, model_file: str) -> int:
             raise FileNotFoundError(f"Arquivo de entrada não encontrado: {src}")
         if model_file not in {"htdemucs.yaml", "htdemucs_ft.yaml", "htdemucs_6s.yaml"}:
             raise ValueError(f"Modelo não permitido: {model_file}")
+        if not isinstance(mode, int) or not 1 <= mode <= 5:
+            raise ValueError(f"Modo inválido: {mode}. Os valores permitidos são de 1 a 5.")
         out.mkdir(parents=True, exist_ok=True)
         write_reaper_status(status_file, "preparing", 0, "Preparando o motor de IA")
 
@@ -466,8 +475,19 @@ def run_reaper_job(src_text: str, out_text: str, model_file: str) -> int:
         finally:
             demucs_arch.apply_model = original_apply_model
 
-        stem_names = {"bass": "Bass.wav", "drums": "Drums.wav",
-                      "other": "Other.wav", "vocals": "Vocals.wav"}
+        stem_names = {
+            "bass": "Bass.wav",
+            "drums": "Drums.wav",
+            "other": "Other.wav",
+            "vocals": "Vocals.wav",
+            "guitar": "Guitar.wav",
+            "piano": "Piano.wav",
+        }
+        expected_stems = (
+            set(stem_names.values())
+            if model_file == "htdemucs_6s.yaml"
+            else {"Bass.wav", "Drums.wav", "Other.wav", "Vocals.wav"}
+        )
         import re
         files = []
         for item in outputs or []:
@@ -476,7 +496,7 @@ def run_reaper_job(src_text: str, out_text: str, model_file: str) -> int:
                 candidate = out / candidate
             if not candidate.is_file():
                 continue
-            match = re.search(r"\((Bass|Drums|Other|Vocals)\)", candidate.name, re.IGNORECASE)
+            match = re.search(r"\((Bass|Drums|Other|Vocals|Guitar|Piano)\)", candidate.name, re.IGNORECASE)
             if match:
                 target = out / stem_names[match.group(1).lower()]
                 if candidate.resolve() != target.resolve():
@@ -489,7 +509,7 @@ def run_reaper_job(src_text: str, out_text: str, model_file: str) -> int:
                     candidate = target
             files.append(str(candidate.resolve()))
 
-        required = {str((out / name).resolve()) for name in stem_names.values()}
+        required = {str((out / name).resolve()) for name in expected_stems}
         if not required.issubset(set(files)):
             raise RuntimeError("A separação não produziu os quatro stems esperados.")
         timings["output_finalize_seconds"] = time.perf_counter() - phase_started
@@ -509,8 +529,30 @@ def main():
     configure_gui_stdio()
     if "--self-test" in sys.argv:
         raise SystemExit(self_test())
-    if len(sys.argv) == 5 and sys.argv[1] == "--reaper-job":
-        raise SystemExit(run_reaper_job(sys.argv[2], sys.argv[3], sys.argv[4]))
+
+    if "--reaper-job" in sys.argv:
+        import argparse
+
+        parser = argparse.ArgumentParser(description="Z3RO Stem Splitter REAPER job")
+        parser.add_argument(
+            "--reaper-job",
+            nargs=3,
+            metavar=("SRC", "OUT", "MODEL"),
+            required=True,
+            help="Executa a separação em modo headless para o REAPER",
+        )
+        parser.add_argument(
+            "--mode",
+            type=int,
+            choices=range(1, 6),
+            default=5,
+            metavar="1..5",
+            help="Modo de execução (padrão: 5)",
+        )
+        args = parser.parse_args()
+        src, out, model_file = args.reaper_job
+        raise SystemExit(run_reaper_job(src, out, model_file, mode=args.mode))
+
     root = tk.Tk()
     App(root)
     root.mainloop()
