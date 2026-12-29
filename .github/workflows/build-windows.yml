@@ -35,6 +35,11 @@ jobs:
         run: python -m PyInstaller --clean --noconfirm packaging/Z3RO.spec
       - name: Smoke-test frozen executable
         run: .\dist\Z3RO_Stem_Splitter.exe --self-test
+      - name: Validate REAPER Lua script syntax
+        shell: pwsh
+        run: |
+          python -m pip install luaparser
+          python -c "from luaparser import ast; ast.parse(open('..\\reaper\\Z3RO_Stem_Splitter.lua', encoding='utf-8').read()); print('REAPER Lua syntax: OK')"
       - name: Create release package
         shell: pwsh
         run: |
