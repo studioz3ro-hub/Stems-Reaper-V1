@@ -70,24 +70,26 @@ end;
 
 procedure RegisterReaperAction;
 var
-  IniPath, ScriptPath, IniText, ActionId, ActionLine: string;
+  IniPath, ScriptPath, ActionId, ActionLine: string;
+  IniLines: TArrayOfString;
+  I: Integer;
 begin
   IniPath := ExpandConstant('{app}\reaper-kb.ini');
   ScriptPath := ExpandConstant('{app}\Scripts\Z3RO_Stem_Splitter.lua');
   if not FileExists(IniPath) then
     SaveStringToFile(IniPath, '', False);
 
-  if LoadStringFromFile(IniPath, IniText) then
+  if LoadStringsFromFile(IniPath, IniLines) then
   begin
-    if Pos(ScriptPath, IniText) > 0 then
-      Exit;
+    for I := 0 to GetArrayLength(IniLines) - 1 do
+      if Pos(ScriptPath, IniLines[I]) > 0 then
+        Exit;
   end;
 
   ActionId := RandomActionId();
-  ActionLine := 'SCR 4 0 ' + ActionId + ' "Custom: Z3RO Stem Splitter" "' + ScriptPath + '"' + #13#10;
-  SaveStringToFile(IniPath, ActionLine, True);
+  ActionLine := 'SCR 4 0 ' + ActionId + ' "Custom: Z3RO Stem Splitter" "' + ScriptPath + '"';
+  SaveStringToFile(IniPath, ActionLine + #13#10, True);
 end;
-
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
