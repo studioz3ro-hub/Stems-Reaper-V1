@@ -68,7 +68,7 @@ begin
     Result := Result + Chars[Random(Length(Chars)) + 1];
 end;
 
-procedure RegisterReaperAction();
+procedure RegisterReaperAction;
 var
   IniPath, ScriptPath, IniText, ActionId, ActionLine: string;
 begin
@@ -91,5 +91,5 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
-    RegisterReaperAction();
+    RegisterReaperAction;
 end;
