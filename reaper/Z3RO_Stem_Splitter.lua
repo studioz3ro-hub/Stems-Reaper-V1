@@ -116,6 +116,11 @@ end
 
 local function import_stems(files, position)
   local project = 0
+  local selected_items = {}
+  for i = 0, reaper.CountMediaItems(project) - 1 do
+    local it = reaper.GetMediaItem(project, i)
+    if reaper.IsMediaItemSelected(it) then selected_items[#selected_items + 1] = it end
+  end
   local selected_tracks = {}
   for i = 0, reaper.CountTracks(project) - 1 do
     local tr = reaper.GetTrack(project, i)
@@ -155,6 +160,9 @@ local function import_stems(files, position)
   reaper.Main_OnCommand(40297, 0) -- Track: Unselect all tracks
   for _, tr in ipairs(selected_tracks) do
     if reaper.ValidatePtr2(project, tr, "MediaTrack*") then reaper.SetTrackSelected(tr, true) end
+  end
+  for _, it in ipairs(selected_items) do
+    if reaper.ValidatePtr2(project, it, "MediaItem*") then reaper.SetMediaItemSelected(it, true) end
   end
 end
 
