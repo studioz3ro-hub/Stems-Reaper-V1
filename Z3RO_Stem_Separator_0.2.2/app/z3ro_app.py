@@ -13,7 +13,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
-APP_NAME = "Z3RO Stem Separator"
+APP_NAME = "Z3RO Stem Splitter"
 VERSION = "0.2.8"
 
 # These are actual model filenames recognized by audio-separator.
@@ -304,7 +304,7 @@ def self_test() -> int:
         from audio_separator.separator.architectures import demucs_separator as demucs_arch
         if "set_progress_bar" not in inspect.signature(demucs_arch.apply_model).parameters:
             raise RuntimeError("A versão do Demucs incluída não oferece o callback de progresso esperado.")
-        print(f"Z3RO Stem Separator {VERSION}")
+        print(f"Z3RO Stem Splitter {VERSION}")
         print(f"Python: {sys.version.split()[0]}")
         print(f"PyTorch: {torch.__version__}")
         print("Audio Separator: import OK")
@@ -332,6 +332,30 @@ def write_reaper_status(status_file: Path, status: str, progress: int, message: 
     temporary = status_file.with_name(status_file.name + ".tmp")
     temporary.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     os.replace(temporary, status_file)
+
+    # Simple key=value protocol for the embedded REAPER Lua runtime.
+    # Keep JSON as well for diagnostics and future integrations.
+    text_status = status_file.with_suffix(".status")
+    safe_message = str(message).replace("\\r", " ").replace("\\n", " ").replace("|", "/")
+    text_payload = (
+        f"status={status}\\n"
+        f"progress={max(0, min(100, int(progress)))}\\n"
+        f"message={safe_message}\\n"
+    )
+    text_tmp = text_status.with_name(text_status.name + ".tmp")
+    text_tmp.write_text(text_payload, encoding="utf-8")
+    os.replace(text_tmp, text_status)
+
+    if files is not None:
+        files_path = status_file.with_suffix(".files")
+        files_tmp = files_path.with_name(files_path.name + ".tmp")
+        rows = []
+        for file_path in files:
+            name = Path(file_path).name
+            if "|" not in name and "\\n" not in file_path and "\\r" not in file_path:
+                rows.append(f"{name}|{file_path}")
+        files_tmp.write_text("\\n".join(rows) + ("\\n" if rows else ""), encoding="utf-8")
+        os.replace(files_tmp, files_path)
 
 
 def run_reaper_job(src_text: str, out_text: str, model_file: str) -> int:
