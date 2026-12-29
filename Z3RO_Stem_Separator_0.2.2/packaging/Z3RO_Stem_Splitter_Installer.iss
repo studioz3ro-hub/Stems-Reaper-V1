@@ -63,7 +63,7 @@ const
 var
   I: Integer;
 begin
-  Result := 'RS';
+  Result := '_RS';
   for I := 1 to 40 do
     Result := Result + Chars[Random(Length(Chars)) + 1];
 end;
