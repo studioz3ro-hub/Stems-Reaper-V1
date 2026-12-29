@@ -152,8 +152,7 @@ local function import_stems(files, position)
       reaper.GetSetMediaTrackInfo_String(track, "P_NAME", stem.name, true)
       reaper.SetOnlyTrackSelected(track)
       reaper.SetEditCurPos(position, false, false)
-      local inserted = reaper.InsertMedia(file, 0)
-      if inserted == 0 then error("O REAPER não conseguiu importar " .. stem.file) end
+      reaper.InsertMedia(file, 0)
       local item = reaper.GetTrackMediaItem(track, 0)
       if not item then error("O item importado não foi localizado: " .. stem.file) end
       reaper.SetMediaItemInfo_Value(item, "D_POSITION", position)
