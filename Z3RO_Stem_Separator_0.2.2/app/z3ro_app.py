@@ -8,6 +8,7 @@ import traceback
 import subprocess
 import logging
 import shutil
+import json
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
@@ -316,10 +317,128 @@ def self_test() -> int:
         return 1
 
 
+
+def write_reaper_status(status_file: Path, status: str, progress: int, message: str,
+                        files: list[str] | None = None) -> None:
+    """Atomically publish a small JSON status file for the REAPER Lua bridge."""
+    status_file.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "version": VERSION,
+        "status": status,
+        "progress": max(0, min(100, int(progress))),
+        "message": message,
+        "files": files or [],
+    }
+    temporary = status_file.with_name(status_file.name + ".tmp")
+    temporary.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    os.replace(temporary, status_file)
+
+
+def run_reaper_job(src_text: str, out_text: str, model_file: str) -> int:
+    """Headless separation entry point controlled by the REAPER integration."""
+    configure_gui_stdio()
+    src = Path(src_text.strip('"')).expanduser().resolve()
+    out = Path(out_text.strip('"')).expanduser().resolve()
+    status_file = out / ".z3ro_job.json"
+
+    try:
+        if not src.is_file():
+            raise FileNotFoundError(f"Arquivo de entrada não encontrado: {src}")
+        if model_file not in {"htdemucs.yaml", "htdemucs_ft.yaml", "htdemucs_6s.yaml"}:
+            raise ValueError(f"Modelo não permitido: {model_file}")
+        out.mkdir(parents=True, exist_ok=True)
+        write_reaper_status(status_file, "preparing", 0, "Preparando o motor de IA")
+
+        os.environ["OMP_NUM_THREADS"] = "2"
+        os.environ["MKL_NUM_THREADS"] = "2"
+        os.environ["OPENBLAS_NUM_THREADS"] = "2"
+        import torch
+        torch.set_num_threads(2)
+
+        configure_ffmpeg()
+        from audio_separator.separator import Separator
+        model_dir = app_data_dir() / "models"
+        model_dir.mkdir(parents=True, exist_ok=True)
+        write_reaper_status(status_file, "loading", 0,
+                            "Verificando e carregando o modelo; a primeira execução pode baixar arquivos")
+
+        separator = Separator(
+            output_dir=str(out),
+            output_format="WAV",
+            model_file_dir=str(model_dir),
+            log_level=logging.INFO,
+        )
+        separator.load_model(model_filename=model_file)
+
+        from audio_separator.separator.architectures import demucs_separator as demucs_arch
+        original_apply_model = demucs_arch.apply_model
+        progress_state = {"value": 0}
+
+        def report_demucs_progress(start_value, chunk_progress):
+            try:
+                value = int(max(0.0, min(0.99, float(start_value) + float(chunk_progress))) * 100)
+                value = max(progress_state["value"], value)
+                if value != progress_state["value"]:
+                    progress_state["value"] = value
+                    write_reaper_status(status_file, "processing", value, "Separando áudio por IA")
+            except (TypeError, ValueError, OSError):
+                return
+
+        def apply_model_with_progress(*args, **kwargs):
+            if kwargs.get("set_progress_bar") is None:
+                kwargs["set_progress_bar"] = report_demucs_progress
+            return original_apply_model(*args, **kwargs)
+
+        write_reaper_status(status_file, "processing", 0, "Modelo carregado; iniciando separação")
+        demucs_arch.apply_model = apply_model_with_progress
+        try:
+            outputs = separator.separate(str(src))
+        finally:
+            demucs_arch.apply_model = original_apply_model
+
+        stem_names = {"bass": "Bass.wav", "drums": "Drums.wav",
+                      "other": "Other.wav", "vocals": "Vocals.wav"}
+        import re
+        files = []
+        for item in outputs or []:
+            candidate = Path(item)
+            if not candidate.is_absolute():
+                candidate = out / candidate
+            if not candidate.is_file():
+                continue
+            match = re.search(r"\((Bass|Drums|Other|Vocals)\)", candidate.name, re.IGNORECASE)
+            if match:
+                target = out / stem_names[match.group(1).lower()]
+                if candidate.resolve() != target.resolve():
+                    if target.exists():
+                        raise FileExistsError(
+                            f"O arquivo {target.name} já existe na pasta de destino. "
+                            "Use uma pasta de trabalho exclusiva para esta tarefa."
+                        )
+                    candidate.rename(target)
+                    candidate = target
+            files.append(str(candidate.resolve()))
+
+        required = {str((out / name).resolve()) for name in stem_names.values()}
+        if not required.issubset(set(files)):
+            raise RuntimeError("A separação não produziu os quatro stems esperados.")
+        write_reaper_status(status_file, "completed", 100, "Separação concluída", files)
+        return 0
+    except Exception as exc:
+        detail = traceback.format_exc()
+        try:
+            write_reaper_status(status_file, "error", 0, str(exc) + "\n" + detail[-5000:])
+        except Exception:
+            pass
+        return 1
+
+
 def main():
     configure_gui_stdio()
     if "--self-test" in sys.argv:
         raise SystemExit(self_test())
+    if len(sys.argv) == 5 and sys.argv[1] == "--reaper-job":
+        raise SystemExit(run_reaper_job(sys.argv[2], sys.argv[3], sys.argv[4]))
     root = tk.Tk()
     App(root)
     root.mainloop()
