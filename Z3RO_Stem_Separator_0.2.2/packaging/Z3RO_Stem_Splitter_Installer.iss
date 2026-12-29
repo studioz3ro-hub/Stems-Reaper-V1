@@ -58,11 +58,11 @@ begin
 end;
 
 function RandomActionId: string;
-const
-  Chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 var
   I: Integer;
+  Chars: string;
 begin
+  Chars := 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
   Result := '_RS';
   for I := 1 to 40 do
     Result := Result + Chars[Random(Length(Chars)) + 1];
