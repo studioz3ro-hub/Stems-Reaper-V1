@@ -97,12 +97,18 @@ end
 
 local function app_exe_path()
   local resource = reaper.GetResourcePath()
-  local candidates = {
-    resource .. "\\Scripts\\Z3RO Stem Splitter\\Z3RO_Stem_Splitter.exe",
-    resource .. "\\UserPlugins\\Z3RO Stem Splitter\\Z3RO_Stem_Splitter.exe",
-    resource .. "\\Scripts\\Z3RO Stem Splitter\\Z3RO Stem Splitter.exe",
-    resource .. "\\UserPlugins\\Z3RO Stem Splitter\\Z3RO Stem Splitter.exe",
-  }
+  local app_root = reaper.GetExePath()
+  local roots = { resource }
+  if app_root and app_root ~= "" and app_root ~= resource then
+    roots[#roots + 1] = app_root
+  end
+  local candidates = {}
+  for _, root in ipairs(roots) do
+    candidates[#candidates + 1] = root .. "\\Scripts\\Z3RO Stem Splitter\\Z3RO_Stem_Splitter.exe"
+    candidates[#candidates + 1] = root .. "\\UserPlugins\\Z3RO Stem Splitter\\Z3RO_Stem_Splitter.exe"
+    candidates[#candidates + 1] = root .. "\\Scripts\\Z3RO Stem Splitter\\Z3RO Stem Splitter.exe"
+    candidates[#candidates + 1] = root .. "\\UserPlugins\\Z3RO Stem Splitter\\Z3RO Stem Splitter.exe"
+  end
   for _, candidate in ipairs(candidates) do
     if reaper.file_exists(candidate) then return candidate end
   end
