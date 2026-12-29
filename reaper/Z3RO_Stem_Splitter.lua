@@ -189,7 +189,8 @@ local function run()
   local job = unique_job_dir()
   local status_file = job .. "\\.z3ro_job.status"
   local files_file = job .. "\\.z3ro_job.files"
-  local command = 'cmd.exe /C start "" /B ' .. quote(exe) .. ' --reaper-job ' ..
+  local comspec = os.getenv("COMSPEC") or ((os.getenv("WINDIR") or "C:\\Windows") .. "\\System32\\cmd.exe")
+  local command = quote(comspec) .. ' /C start "" /B ' .. quote(exe) .. ' --reaper-job ' ..
     quote(source) .. " " .. quote(job) .. " " .. quote(MODEL)
   local launch_result = reaper.ExecProcess(command, -1)
   if launch_result == nil then
