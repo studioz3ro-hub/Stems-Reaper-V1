@@ -397,7 +397,7 @@ def run_reaper_job(src_text: str, out_text: str, model_file: str) -> int:
         rows = [f"{key}={value:.3f}" for key, value in timings.items()]
         rows.append(f"total_elapsed={time.perf_counter() - started_at:.3f}")
         temp = metrics_file.with_suffix(metrics_file.suffix + ".tmp")
-        temp.write_text("\\n".join(rows) + "\\n", encoding="utf-8")
+        temp.write_text("\n".join(rows) + "\n", encoding="utf-8")
         os.replace(temp, metrics_file)
 
     try:
