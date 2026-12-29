@@ -86,7 +86,7 @@ class App:
         outer = ttk.Frame(self.root, padding=22)
         outer.pack(fill="both", expand=True)
 
-        ttk.Label(outer, text="Z3RO STEM SEPARATOR", font=("Segoe UI", 20, "bold")).pack(anchor="w")
+        ttk.Label(outer, text="Z3RO STEM SPLITTER", font=("Segoe UI", 20, "bold")).pack(anchor="w")
         ttk.Label(outer, text="Separação de áudio por IA • processamento local no computador",
                   foreground="#666").pack(anchor="w", pady=(2, 22))
 
