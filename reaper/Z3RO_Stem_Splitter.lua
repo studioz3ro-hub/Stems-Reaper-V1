@@ -66,7 +66,7 @@ local function validate_item(item)
   if reaper.GetTakeNumStretchMarkers(take) > 0 then
     return false, "Este primeiro teste não aceita itens com stretch markers."
   end
-  if reaper.CountTakeFX(take) > 0 then
+  if reaper.TakeFX_GetCount(take) > 0 then
     return false, "Este primeiro teste não aceita efeitos inseridos no take."
   end
   if reaper.GetMediaItemInfo_Value(item, "B_LOOPSRC") > 0 then
