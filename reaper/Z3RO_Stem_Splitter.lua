@@ -1,0 +1,214 @@
+-- @description Z3RO Stem Splitter - Separate selected audio item into four aligned stems
+-- @version 0.1.0
+-- @author Studio Z3RO
+-- @about
+--   Calls the bundled Z3RO Stem Splitter engine in the background.
+--   Initial integration supports one unedited, single-take audio item.
+--   The original item is preserved.
+
+local APP_NAME = "Z3RO Stem Splitter"
+local MODEL = "htdemucs.yaml"
+local STEMS = {
+  { file = "Vocals.wav", name = "Vocals" },
+  { file = "Drums.wav",  name = "Drums"  },
+  { file = "Bass.wav",   name = "Bass"   },
+  { file = "Other.wav",  name = "Other"  },
+}
+
+local function msg(text)
+  reaper.ShowMessageBox(tostring(text), APP_NAME, 0)
+end
+
+local function trim(s)
+  return (s:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+local function quote(s)
+  -- Windows command-line quoting; double quotes inside a path are invalid on Windows.
+  return '"' .. tostring(s):gsub('"', '') .. '"'
+end
+
+local function read_status(path)
+  local f = io.open(path, "r")
+  if not f then return nil end
+  local data = f:read("*a")
+  f:close()
+  local result = {}
+  for line in data:gmatch("[^\r\n]+") do
+    local k, v = line:match("^([%w_]+)=(.*)$")
+    if k then result[k] = v end
+  end
+  return result
+end
+
+local function source_path(take)
+  local source = reaper.GetMediaItemTake_Source(take)
+  if not source then return nil end
+  local filename = reaper.GetMediaSourceFileName(source, "")
+  if not filename or filename == "" then return nil end
+  return filename
+end
+
+local function validate_item(item)
+  if reaper.CountTakes(item) ~= 1 then
+    return false, "O item precisa ter apenas um take."
+  end
+  local take = reaper.GetActiveTake(item)
+  if not take or reaper.TakeIsMIDI(take) then
+    return false, "Selecione um item de áudio, não MIDI."
+  end
+  if math.abs(reaper.GetMediaItemTakeInfo_Value(take, "D_PLAYRATE") - 1.0) > 0.000001 then
+    return false, "Este primeiro teste aceita somente áudio sem alteração de velocidade."
+  end
+  if math.abs(reaper.GetMediaItemTakeInfo_Value(take, "D_STARTOFFS")) > 0.000001 then
+    return false, "Este primeiro teste não aceita áudio com deslocamento interno (start offset)."
+  end
+  if reaper.CountTakeStretchMarkers(take) > 0 then
+    return false, "Este primeiro teste não aceita itens com stretch markers."
+  end
+  if reaper.CountTakeFX(take) > 0 then
+    return false, "Este primeiro teste não aceita efeitos inseridos no take."
+  end
+  if reaper.GetMediaItemInfo_Value(item, "B_LOOPSRC") > 0 then
+    return false, "Este primeiro teste não aceita itens com loop source."
+  end
+  local src = source_path(take)
+  if not src or not reaper.file_exists(src) then
+    return false, "Não foi possível localizar o arquivo de áudio original."
+  end
+  local ext = src:match("%.([^%.]+)$")
+  if not ext or not (ext:lower():match("^(wav|mp3|flac|m4a|aac|ogg|aiff|aif)$")) then
+    return false, "Formato de áudio ainda não suportado nesta integração."
+  end
+  return true, src
+end
+
+local function app_exe_path()
+  local resource = reaper.GetResourcePath()
+  local candidate = resource .. "\\UserPlugins\\Z3RO Stem Splitter\\Z3RO_Stem_Splitter.exe"
+  if reaper.file_exists(candidate) then return candidate end
+  candidate = resource .. "\\Scripts\\Z3RO Stem Splitter\\Z3RO_Stem_Splitter.exe"
+  if reaper.file_exists(candidate) then return candidate end
+  return nil
+end
+
+local function unique_job_dir()
+  local base = os.getenv("LOCALAPPDATA") or os.getenv("TEMP") or "."
+  local root = base .. "\\Z3RO\\StemSplitter\\ReaperJobs"
+  reaper.RecursiveCreateDirectory(root, 0)
+  local stamp = os.date("%Y%m%d_%H%M%S") .. "_" .. tostring(math.floor((reaper.time_precise() % 1) * 1000000))
+  local path = root .. "\\" .. stamp
+  reaper.RecursiveCreateDirectory(path, 0)
+  return path
+end
+
+local function import_stems(files, position)
+  local project = 0
+  local original_count = reaper.CountTracks(project)
+  reaper.Undo_BeginBlock2(project)
+  reaper.PreventUIRefresh(1)
+  local ok, err = pcall(function()
+    for i, stem in ipairs(STEMS) do
+      local file = files[stem.file]
+      if not file or not reaper.file_exists(file) then
+        error("Arquivo não encontrado: " .. stem.file)
+      end
+      local idx = reaper.CountTracks(project)
+      reaper.InsertTrackAtIndex(idx, false)
+      local track = reaper.GetTrack(project, idx)
+      if not track then error("Não foi possível criar a track " .. stem.name) end
+      reaper.GetSetMediaTrackInfo_String(track, "P_NAME", stem.name, true)
+      reaper.SetOnlyTrackSelected(track)
+      reaper.SetEditCurPos(position, false, false)
+      local inserted = reaper.InsertMedia(file, 0)
+      if inserted == 0 then error("O REAPER não conseguiu importar " .. stem.file) end
+      local item = reaper.GetTrackMediaItem(track, 0)
+      if not item then error("O item importado não foi localizado: " .. stem.file) end
+      reaper.SetMediaItemInfo_Value(item, "D_POSITION", position)
+      reaper.SetMediaItemSelected(item, false)
+    end
+  end)
+  reaper.PreventUIRefresh(-1)
+  reaper.UpdateArrange()
+  reaper.Undo_EndBlock2(project, APP_NAME .. " - importar quatro stems", -1)
+  if not ok then
+    -- Do not delete tracks automatically after an unexpected partial import;
+    -- leave the undo point available to the user.
+    error(err)
+  end
+  reaper.Main_OnCommand(40297, 0) -- Track: Unselect all tracks
+  for i = 0, original_count - 1 do
+    local tr = reaper.GetTrack(project, i)
+    if tr then reaper.SetTrackSelected(tr, false) end
+  end
+end
+
+local function run()
+  local count = reaper.CountSelectedMediaItems(0)
+  if count ~= 1 then
+    msg("Selecione exatamente um item de áudio.")
+    return
+  end
+  local item = reaper.GetSelectedMediaItem(0, 0)
+  local valid, result = validate_item(item)
+  if not valid then
+    msg(result)
+    return
+  end
+  local source = result
+  local exe = app_exe_path()
+  if not exe then
+    msg("O motor do Z3RO Stem Splitter não foi encontrado. Reinstale o pacote de integração na pasta de recursos do REAPER.")
+    return
+  end
+
+  local position = reaper.GetMediaItemInfo_Value(item, "D_POSITION")
+  local job = unique_job_dir()
+  local status_file = job .. "\\.z3ro_job.status"
+  local files_file = job .. "\\.z3ro_job.files"
+  local command = 'cmd.exe /C start "" /B ' .. quote(exe) .. ' --reaper-job ' ..
+    quote(source) .. " " .. quote(job) .. " " .. quote(MODEL)
+  local launch_result = reaper.ExecProcess(command, -1)
+  if launch_result == nil then
+    msg("Não foi possível iniciar o motor de separação.")
+    return
+  end
+
+  local last_progress = -1
+  local function poll()
+    local status = read_status(status_file)
+    if status then
+      local state = status.status or "preparing"
+      local progress = tonumber(status.progress or "0") or 0
+      if progress ~= last_progress then
+        reaper.ShowConsoleMsg(APP_NAME .. ": " .. state .. " (" .. progress .. "%)\n")
+        last_progress = progress
+      end
+      if state == "completed" then
+        local f = io.open(files_file, "r")
+        local files = {}
+        if f then
+          for line in f:lines() do
+            local name, path = line:match("^([^|]+)|(.+)$")
+            if name and path then files[name] = path end
+          end
+          f:close()
+        end
+        local ok, err = pcall(import_stems, files, position)
+        if ok then
+          msg("Separação concluída. Quatro stems foram importados e alinhados à posição original. O item original foi preservado.")
+        else
+          msg("Os stems foram gerados, mas houve uma falha na importação:\n" .. tostring(err))
+        end
+        return
+      elseif state == "error" then
+        msg("Falha na separação. Consulte o arquivo de status:\n" .. status_file)
+        return
+      end
+    end
+    reaper.defer(poll)
+  end
+  reaper.defer(poll)
+end
+
+run()
