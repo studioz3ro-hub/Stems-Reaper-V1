@@ -44,7 +44,7 @@ end
 local function source_path(take)
   local source = reaper.GetMediaItemTake_Source(take)
   if not source then return nil end
-  local filename = reaper.GetMediaSourceFileName(source, "")
+  local filename = reaper.GetMediaSourceFileName(source)
   if not filename or filename == "" then return nil end
   return filename
 end
@@ -69,9 +69,6 @@ local function validate_item(item)
   if reaper.TakeFX_GetCount(take) > 0 then
     return false, "Este primeiro teste não aceita efeitos inseridos no take."
   end
-  if reaper.GetMediaItemInfo_Value(item, "B_LOOPSRC") > 0 then
-    return false, "Este primeiro teste não aceita itens com loop source."
-  end
   for _, key in ipairs({"D_FADEINLEN", "D_FADEOUTLEN", "D_FADEINLEN_AUTO", "D_FADEOUTLEN_AUTO"}) do
     if reaper.GetMediaItemInfo_Value(item, key) > 0.000001 then
       return false, "Este primeiro teste aceita somente itens sem fades."
@@ -89,19 +86,27 @@ local function validate_item(item)
   local source = reaper.GetMediaItemTake_Source(take)
   local source_length = reaper.GetMediaSourceLength(source)
   local item_length = reaper.GetMediaItemInfo_Value(item, "D_LENGTH")
+  if item_length > source_length + 0.02 then
+    return false, "O item está maior que o arquivo de origem. Desative o loop ou use o arquivo completo."
+  end
   if math.abs(source_length - item_length) > 0.02 then
-    return false, "Este primeiro teste exige o item completo, sem cortes ou trims."
+    return false, "Este primeiro teste exige o arquivo completo, sem cortes ou trims."
   end
   return true, src
 end
 
 local function app_exe_path()
   local resource = reaper.GetResourcePath()
-  local candidate = resource .. "\\UserPlugins\\Z3RO Stem Splitter\\Z3RO_Stem_Splitter.exe"
-  if reaper.file_exists(candidate) then return candidate end
-  candidate = resource .. "\\Scripts\\Z3RO Stem Splitter\\Z3RO_Stem_Splitter.exe"
-  if reaper.file_exists(candidate) then return candidate end
-  return nil
+  local candidates = {
+    resource .. "\\Scripts\\Z3RO Stem Splitter\\Z3RO_Stem_Splitter.exe",
+    resource .. "\\UserPlugins\\Z3RO Stem Splitter\\Z3RO_Stem_Splitter.exe",
+    resource .. "\\Scripts\\Z3RO Stem Splitter\\Z3RO Stem Splitter.exe",
+    resource .. "\\UserPlugins\\Z3RO Stem Splitter\\Z3RO Stem Splitter.exe",
+  }
+  for _, candidate in ipairs(candidates) do
+    if reaper.file_exists(candidate) then return candidate end
+  end
+  return nil, table.concat(candidates, "\n")
 end
 
 local function unique_job_dir()
@@ -179,9 +184,10 @@ local function run()
     return
   end
   local source = result
-  local exe = app_exe_path()
+  local exe, checked = app_exe_path()
   if not exe then
-    msg("O motor do Z3RO Stem Splitter não foi encontrado. Reinstale o pacote de integração na pasta de recursos do REAPER.")
+    msg("O motor do Z3RO Stem Splitter não foi encontrado.\n\nPasta de recursos do REAPER:\n" ..
+      reaper.GetResourcePath() .. "\n\nLocais verificados:\n" .. tostring(checked))
     return
   end
 
