@@ -63,7 +63,7 @@ local function validate_item(item)
   if math.abs(reaper.GetMediaItemTakeInfo_Value(take, "D_STARTOFFS")) > 0.000001 then
     return false, "Este primeiro teste não aceita áudio com deslocamento interno (start offset)."
   end
-  if reaper.CountTakeStretchMarkers(take) > 0 then
+  if reaper.GetTakeNumStretchMarkers(take) > 0 then
     return false, "Este primeiro teste não aceita itens com stretch markers."
   end
   if reaper.CountTakeFX(take) > 0 then
