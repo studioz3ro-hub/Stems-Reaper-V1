@@ -12,18 +12,30 @@ Aplicativo Windows x64 para separação local de áudio em stems com modelos Dem
 - FFmpeg integrado ao aplicativo.
 - Modo `--self-test` para verificar o executável compilado.
 
-## Integração REAPER — protótipo inicial
-O script `reaper/Z3RO_Stem_Splitter.lua` é uma primeira implementação para Windows. O motor deve ficar em:
-`<REAPER resource path>\Scripts\Z3RO Stem Splitter\Z3RO_Stem_Splitter.exe`
+## Integração REAPER — primeira versão controlada
 
-O script Lua deve ser instalado no Action List do REAPER. Nesta fase, a ação aceita exatamente um item de áudio simples:
-- um único take;
-- arquivo de origem completo, sem trims/cortes;
-- sem fades;
-- sem alteração de velocidade ou stretch markers;
-- sem take FX ou loop source.
+O pacote ZIP inclui o motor, o script Lua e o instalador para REAPER portátil.
 
-O áudio original não é alterado. O protótipo gera os quatro WAVs e tenta importá-los em novas tracks na posição original. Ainda precisa de validação funcional no REAPER portátil antes de ser considerado estável. Itens com edições, fades ou efeitos serão suportados em etapa posterior por renderização temporária do áudio efetivamente ouvido.
+### Instalação
+1. Feche o REAPER.
+2. Extraia o ZIP completo para uma pasta.
+3. Execute `INSTALAR_NO_REAPER_PORTATIL.bat`.
+4. Cole o caminho da pasta raiz da instalação portátil (a pasta que contém `reaper.exe`).
+5. Abra o REAPER portátil.
+6. Em Actions → Show action list → Load, carregue `Scripts/Z3RO_Stem_Splitter.lua`.
+
+O instalador coloca o executável em `Scripts/Z3RO Stem Splitter/Z3RO_Stem_Splitter.exe` e o Lua em `Scripts/Z3RO_Stem_Splitter.lua`. A instalação principal do REAPER não é modificada, desde que seja selecionada a pasta portátil correta.
+
+### Limites funcionais da primeira integração
+- Um item de áudio selecionado, com um único take.
+- Arquivo de origem completo, sem trims/cortes, sem start offset, sem alteração de velocidade, stretch markers ou take FX.
+- Não aceita itens cujo comprimento exceda o arquivo de origem. Loop source marcado não é bloqueado se o item ainda representar exatamente o arquivo completo.
+- O áudio original é preservado.
+- O processamento ocorre em segundo plano; os quatro WAVs são importados em novas tracks na posição original.
+- Itens editados, com fades, FX de track ou processamento que altere o som ouvido exigirão a etapa posterior de renderização temporária do áudio efetivo.
+
+### Protocolo interno e verificações
+O motor grava status JSON para diagnóstico, além de arquivos simples de status e mapa de stems para o Lua. O smoke test do executável verifica imports, FFmpeg e o protocolo de comunicação; o workflow também valida a sintaxe Lua antes de publicar o ZIP. Esses testes automatizados não substituem a validação final end-to-end no REAPER portátil.
 
 ## Formatos
 WAV, MP3, FLAC, M4A, AAC, OGG, AIFF e AIF.
