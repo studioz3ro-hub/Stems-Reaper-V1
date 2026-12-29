@@ -10,6 +10,7 @@ import logging
 import shutil
 import tempfile
 import json
+import time
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
@@ -218,7 +219,11 @@ class App:
             self.events.put(("progress", 95))
             self.events.put(("status", "Separação concluída. Organizando os quatro arquivos WAV…"))
             files = []
-            stem_names = {"bass": "Bass.wav", "drums": "Drums.wav",
+            timings["separation_seconds"] = time.perf_counter() - phase_started
+        publish_metrics()
+
+        phase_started = time.perf_counter()
+        stem_names = {"bass": "Bass.wav", "drums": "Drums.wav",
                           "other": "Other.wav", "vocals": "Vocals.wav"}
             for item in outputs or []:
                 candidate = Path(item)
@@ -384,6 +389,17 @@ def run_reaper_job(src_text: str, out_text: str, model_file: str) -> int:
     out = Path(out_text.strip('"')).expanduser().resolve()
     status_file = out / ".z3ro_job.json"
 
+    started_at = time.perf_counter()
+    timings = {}
+    metrics_file = out / ".z3ro_job.metrics"
+
+    def publish_metrics():
+        rows = [f"{key}={value:.3f}" for key, value in timings.items()]
+        rows.append(f"total_elapsed={time.perf_counter() - started_at:.3f}")
+        temp = metrics_file.with_suffix(metrics_file.suffix + ".tmp")
+        temp.write_text("\\n".join(rows) + "\\n", encoding="utf-8")
+        os.replace(temp, metrics_file)
+
     try:
         if not src.is_file():
             raise FileNotFoundError(f"Arquivo de entrada não encontrado: {src}")
@@ -392,11 +408,18 @@ def run_reaper_job(src_text: str, out_text: str, model_file: str) -> int:
         out.mkdir(parents=True, exist_ok=True)
         write_reaper_status(status_file, "preparing", 0, "Preparando o motor de IA")
 
-        os.environ["OMP_NUM_THREADS"] = "2"
-        os.environ["MKL_NUM_THREADS"] = "2"
-        os.environ["OPENBLAS_NUM_THREADS"] = "2"
+        cpu_threads = max(1, min(4, int(os.environ.get("Z3RO_CPU_THREADS", "2"))))
+        os.environ["OMP_NUM_THREADS"] = str(cpu_threads)
+        os.environ["MKL_NUM_THREADS"] = str(cpu_threads)
+        os.environ["OPENBLAS_NUM_THREADS"] = str(cpu_threads)
         import torch
-        torch.set_num_threads(2)
+        torch.set_num_threads(cpu_threads)
+        try:
+            torch.set_num_interop_threads(1)
+        except RuntimeError:
+            pass
+        timings["cpu_threads"] = float(cpu_threads)
+        timings["torch_interop_threads"] = 1.0
 
         configure_ffmpeg()
         from audio_separator.separator import Separator
@@ -405,6 +428,7 @@ def run_reaper_job(src_text: str, out_text: str, model_file: str) -> int:
         write_reaper_status(status_file, "loading", 0,
                             "Verificando e carregando o modelo; a primeira execução pode baixar arquivos")
 
+        phase_started = time.perf_counter()
         separator = Separator(
             output_dir=str(out),
             output_format="WAV",
@@ -412,6 +436,8 @@ def run_reaper_job(src_text: str, out_text: str, model_file: str) -> int:
             log_level=logging.INFO,
         )
         separator.load_model(model_filename=model_file)
+        timings["model_load_seconds"] = time.perf_counter() - phase_started
+        publish_metrics()
 
         from audio_separator.separator.architectures import demucs_separator as demucs_arch
         original_apply_model = demucs_arch.apply_model
@@ -433,6 +459,7 @@ def run_reaper_job(src_text: str, out_text: str, model_file: str) -> int:
             return original_apply_model(*args, **kwargs)
 
         write_reaper_status(status_file, "processing", 0, "Modelo carregado; iniciando separação")
+        phase_started = time.perf_counter()
         demucs_arch.apply_model = apply_model_with_progress
         try:
             outputs = separator.separate(str(src))
@@ -465,6 +492,8 @@ def run_reaper_job(src_text: str, out_text: str, model_file: str) -> int:
         required = {str((out / name).resolve()) for name in stem_names.values()}
         if not required.issubset(set(files)):
             raise RuntimeError("A separação não produziu os quatro stems esperados.")
+        timings["output_finalize_seconds"] = time.perf_counter() - phase_started
+        publish_metrics()
         write_reaper_status(status_file, "completed", 100, "Separação concluída", files)
         return 0
     except Exception as exc:
