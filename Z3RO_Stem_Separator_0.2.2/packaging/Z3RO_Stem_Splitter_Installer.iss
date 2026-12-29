@@ -57,7 +57,7 @@ begin
   end;
 end;
 
-function RandomActionId(): string;
+function RandomActionId: string;
 const
   Chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 var
