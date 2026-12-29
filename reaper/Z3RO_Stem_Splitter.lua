@@ -86,13 +86,18 @@ local function validate_item(item)
   local source = reaper.GetMediaItemTake_Source(take)
   local source_length = reaper.GetMediaSourceLength(source)
   local item_length = reaper.GetMediaItemInfo_Value(item, "D_LENGTH")
-  if item_length > source_length + 0.02 then
-    return false, "O item está maior que o arquivo de origem. Desative o loop ou use o arquivo completo."
+  local loop_source = reaper.GetMediaItemInfo_Value(item, "B_LOOPSRC") > 0.5
+
+  -- A looped REAPER item may be longer than its source file. Split the
+  -- original source once, then recreate the same loop length on each stem.
+  if not loop_source and math.abs(source_length - item_length) > 0.02 then
+    return false, "Este primeiro teste exige o arquivo completo. Itens com loop ativo são aceitos."
   end
-  if math.abs(source_length - item_length) > 0.02 then
-    return false, "Este primeiro teste exige o arquivo completo, sem cortes ou trims."
-  end
-  return true, src
+  return true, {
+    path = src,
+    item_length = item_length,
+    loop_source = loop_source
+  }
 end
 
 local function app_exe_path()
@@ -125,7 +130,7 @@ local function unique_job_dir()
   return path
 end
 
-local function import_stems(files, position)
+local function import_stems(files, position, item_length, loop_source)
   local project = 0
   local selected_items = {}
   for i = 0, reaper.CountMediaItems(project) - 1 do
@@ -156,6 +161,10 @@ local function import_stems(files, position)
       local item = reaper.GetTrackMediaItem(track, 0)
       if not item then error("O item importado não foi localizado: " .. stem.file) end
       reaper.SetMediaItemInfo_Value(item, "D_POSITION", position)
+      if loop_source then
+        reaper.SetMediaItemInfo_Value(item, "B_LOOPSRC", 1)
+      end
+      reaper.SetMediaItemInfo_Value(item, "D_LENGTH", item_length)
       reaper.SetMediaItemSelected(item, false)
     end
   end)
@@ -188,7 +197,7 @@ local function run()
     msg(result)
     return
   end
-  local source = result
+  local source = result.path
   local exe, checked = app_exe_path()
   if not exe then
     msg("O motor do Z3RO Stem Splitter não foi encontrado.\n\nPasta de recursos do REAPER:\n" ..
@@ -229,9 +238,9 @@ local function run()
           end
           f:close()
         end
-        local ok, err = pcall(import_stems, files, position)
+        local ok, err = pcall(import_stems, files, position, result.item_length, result.loop_source)
         if ok then
-          msg("Separação concluída. Quatro stems foram importados e alinhados à posição original. O item original foi preservado.")
+          msg("Separação concluída. Quatro stems foram importados, alinhados e configurados com a mesma duração e condição de loop do original. O item original foi preservado.")
         else
           msg("Os stems foram gerados, mas houve uma falha na importação:\n" .. tostring(err))
         end
