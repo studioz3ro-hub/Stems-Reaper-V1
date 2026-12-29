@@ -46,6 +46,8 @@ jobs:
           New-Item -ItemType Directory -Force -Path release | Out-Null
           Copy-Item .\dist\Z3RO_Stem_Splitter.exe .\release\
           Copy-Item .\README.md .\release\LEIA-ME.txt
+          Copy-Item ..\reaper\Z3RO_Stem_Splitter.lua .\release\Z3RO_Stem_Splitter.lua
+          Copy-Item ..\packaging\install_portable_reaper.bat .\release\INSTALAR_NO_REAPER_PORTATIL.bat
           Get-FileHash .\release\Z3RO_Stem_Splitter.exe -Algorithm SHA256 | Format-List | Out-File .\release\SHA256.txt
           Compress-Archive -Path .\release\* -DestinationPath .\Z3RO_Stem_Splitter_Windows_x64.zip -Force
       - name: Upload Windows package
