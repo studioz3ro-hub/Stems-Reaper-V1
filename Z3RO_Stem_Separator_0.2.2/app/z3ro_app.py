@@ -572,7 +572,7 @@ def run_reaper_job(src_text: str, out_text: str, model_file: str, mode: int = 5)
             return output_path.resolve()
 
         other_inputs = [out / "other_raw.wav"]
-        if (model_file == "htdemucs_6s.yaml":
+        if model_file == "htdemucs_6s.yaml":
             other_inputs.append(out / "piano_raw.wav")
         other_path = sum_stems(other_inputs, out / "Other.wav")
 
