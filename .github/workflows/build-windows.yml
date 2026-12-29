@@ -46,7 +46,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path packaging\Output | Out-Null
-          & "$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe" packaging\Z3RO_Stem_Splitter_Installer.iss
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" packaging\Z3RO_Stem_Splitter_Installer.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed" }
       - name: Upload Windows package
         uses: actions/upload-artifact@v4
