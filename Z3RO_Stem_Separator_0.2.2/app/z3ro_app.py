@@ -336,11 +336,11 @@ def write_reaper_status(status_file: Path, status: str, progress: int, message: 
     # Simple key=value protocol for the embedded REAPER Lua runtime.
     # Keep JSON as well for diagnostics and future integrations.
     text_status = status_file.with_suffix(".status")
-    safe_message = str(message).replace("\\r", " ").replace("\\n", " ").replace("|", "/")
+    safe_message = str(message).replace("\r", " ").replace("\n", " ").replace("|", "/")
     text_payload = (
-        f"status={status}\\n"
-        f"progress={max(0, min(100, int(progress)))}\\n"
-        f"message={safe_message}\\n"
+        f"status={status}\n"
+        f"progress={max(0, min(100, int(progress)))}\n"
+        f"message={safe_message}\n"
     )
     text_tmp = text_status.with_name(text_status.name + ".tmp")
     text_tmp.write_text(text_payload, encoding="utf-8")
@@ -352,9 +352,9 @@ def write_reaper_status(status_file: Path, status: str, progress: int, message: 
         rows = []
         for file_path in files:
             name = Path(file_path).name
-            if "|" not in name and "\\n" not in file_path and "\\r" not in file_path:
+            if "|" not in name and "\n" not in file_path and "\r" not in file_path:
                 rows.append(f"{name}|{file_path}")
-        files_tmp.write_text("\\n".join(rows) + ("\\n" if rows else ""), encoding="utf-8")
+        files_tmp.write_text("\n".join(rows) + ("\n" if rows else ""), encoding="utf-8")
         os.replace(files_tmp, files_path)
 
 
