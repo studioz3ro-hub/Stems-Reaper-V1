@@ -72,13 +72,25 @@ local function validate_item(item)
   if reaper.GetMediaItemInfo_Value(item, "B_LOOPSRC") > 0 then
     return false, "Este primeiro teste não aceita itens com loop source."
   end
+  for _, key in ipairs({"D_FADEINLEN", "D_FADEOUTLEN", "D_FADEINLEN_AUTO", "D_FADEOUTLEN_AUTO"}) do
+    if reaper.GetMediaItemInfo_Value(item, key) > 0.000001 then
+      return false, "Este primeiro teste aceita somente itens sem fades."
+    end
+  end
   local src = source_path(take)
   if not src or not reaper.file_exists(src) then
     return false, "Não foi possível localizar o arquivo de áudio original."
   end
-  local ext = src:match("%.([^%.]+)$")
-  if not ext or not (ext:lower():match("^(wav|mp3|flac|m4a|aac|ogg|aiff|aif)$")) then
+  local ext = (src:match("%.([^%.]+)$") or ""):lower()
+  local allowed = {wav=true, mp3=true, flac=true, m4a=true, aac=true, ogg=true, aiff=true, aif=true}
+  if not allowed[ext] then
     return false, "Formato de áudio ainda não suportado nesta integração."
+  end
+  local source = reaper.GetMediaItemTake_Source(take)
+  local source_length = reaper.GetMediaSourceLength(source)
+  local item_length = reaper.GetMediaItemInfo_Value(item, "D_LENGTH")
+  if math.abs(source_length - item_length) > 0.02 then
+    return false, "Este primeiro teste exige o item completo, sem cortes ou trims."
   end
   return true, src
 end
@@ -104,7 +116,11 @@ end
 
 local function import_stems(files, position)
   local project = 0
-  local original_count = reaper.CountTracks(project)
+  local selected_tracks = {}
+  for i = 0, reaper.CountTracks(project) - 1 do
+    local tr = reaper.GetTrack(project, i)
+    if reaper.IsTrackSelected(tr) then selected_tracks[#selected_tracks + 1] = tr end
+  end
   reaper.Undo_BeginBlock2(project)
   reaper.PreventUIRefresh(1)
   local ok, err = pcall(function()
@@ -137,9 +153,8 @@ local function import_stems(files, position)
     error(err)
   end
   reaper.Main_OnCommand(40297, 0) -- Track: Unselect all tracks
-  for i = 0, original_count - 1 do
-    local tr = reaper.GetTrack(project, i)
-    if tr then reaper.SetTrackSelected(tr, false) end
+  for _, tr in ipairs(selected_tracks) do
+    if reaper.ValidatePtr2(project, tr, "MediaTrack*") then reaper.SetTrackSelected(tr, true) end
   end
 end
 
