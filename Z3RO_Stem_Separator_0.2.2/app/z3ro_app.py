@@ -414,8 +414,16 @@ def run_reaper_job(src_text: str, out_text: str, model_file: str, mode: int = 5)
             raise ValueError(f"Modelo não permitido: {model_file}")
         if not isinstance(mode, int) or not 1 <= mode <= 5:
             raise ValueError(f"Modo inválido: {mode}. Os valores permitidos são de 1 a 5.")
+
+        if mode in (4, 5) and model_file != "htdemucs_6s.yaml":
+            model_file = "htdemucs_6s.yaml"
+            write_reaper_status(
+                status_file, "preparing", 0,
+                f"Modo {mode} requer seis stems; modelo alterado automaticamente para htdemucs_6s.yaml"
+            )
+
         out.mkdir(parents=True, exist_ok=True)
-        write_reaper_status(status_file, "preparing", 0, "Preparando o motor de IA")
+        write_reaper_status(status_file, "preparing", 0, f"Preparando o motor de IA (modo {mode})")
 
         cpu_threads = max(1, min(4, int(os.environ.get("Z3RO_CPU_THREADS", "2"))))
         os.environ["OMP_NUM_THREADS"] = str(cpu_threads)
@@ -476,27 +484,27 @@ def run_reaper_job(src_text: str, out_text: str, model_file: str, mode: int = 5)
             demucs_arch.apply_model = original_apply_model
 
         stem_names = {
-            "bass": "Bass.wav",
             "drums": "Drums.wav",
-            "other": "Other.wav",
-            "vocals": "Vocals.wav",
+            "bass": "Bass.wav",
             "guitar": "Guitar.wav",
-            "piano": "Piano.wav",
+            "vocals": "Vocals.wav",
+            "other": "other_raw.wav",
+            "piano": "piano_raw.wav",
         }
-        expected_stems = (
-            set(stem_names.values())
-            if model_file == "htdemucs_6s.yaml"
-            else {"Bass.wav", "Drums.wav", "Other.wav", "Vocals.wav"}
-        )
         import re
-        files = []
+        generated_files = []
         for item in outputs or []:
             candidate = Path(item)
             if not candidate.is_absolute():
                 candidate = out / candidate
             if not candidate.is_file():
                 continue
-            match = re.search(r"\((Bass|Drums|Other|Vocals|Guitar|Piano)\)", candidate.name, re.IGNORECASE)
+
+            match = re.search(
+                r"\\((Drums|Bass|Guitar|Vocals|Other|Piano)\\)",
+                candidate.name,
+                re.IGNORECASE,
+            )
             if match:
                 target = out / stem_names[match.group(1).lower()]
                 if candidate.resolve() != target.resolve():
@@ -507,14 +515,96 @@ def run_reaper_job(src_text: str, out_text: str, model_file: str, mode: int = 5)
                         )
                     candidate.rename(target)
                     candidate = target
-            files.append(str(candidate.resolve()))
+            generated_files.append(candidate.resolve())
 
-        required = {str((out / name).resolve()) for name in expected_stems}
-        if not required.issubset(set(files)):
-            raise RuntimeError("A separação não produziu os quatro stems esperados.")
+        required_raw = {out / name for name in stem_names.values()}
+        actual_raw = {path.resolve() for path in generated_files}
+        missing_raw = {path.name for path in required_raw if path.resolve() not in actual_raw}
+        if missing_raw:
+            raise RuntimeError(
+                "O modelo de seis stems não produziu todos os arquivos esperados: "
+                + ", ".join(sorted(missing_raw))
+            )
+
+        # Mix stem files in floating point, requiring identical sample rate and
+        # channel count. If the sum exceeds full scale, attenuate the whole mix
+        # proportionally so its peak remains below clipping.
+        import numpy as np
+        import soundfile as sf
+
+        def read_stem(path: Path):
+            audio, sample_rate = sf.read(str(path), dtype="float32", always_2d=True)
+            if audio.size == 0:
+                raise RuntimeError(f"Stem vazio: {path.name}")
+            return audio, sample_rate
+
+        def sum_stems(input_paths: list[Path], output_path: Path):
+            reference_audio, reference_rate = read_stem(input_paths[0])
+            mix = reference_audio.astype(np.float64, copy=True)
+            for input_path in input_paths[1:]:
+                audio, sample_rate = read_stem(input_path)
+                if sample_rate != reference_rate:
+                    raise RuntimeError(
+                        f"Sample rate incompatível em {input_path.name}: "
+                        f"{sample_rate} Hz; esperado {reference_rate} Hz."
+                    )
+                if audio.shape[1] != mix.shape[1]:
+                    raise RuntimeError(
+                        f"Número de canais incompatível em {input_path.name}: "
+                        f"{audio.shape[1]}; esperado {mix.shape[1]}."
+                    )
+                if audio.shape[0] != mix.shape[0]:
+                    raise RuntimeError(
+                        f"Duração incompatível em {input_path.name}: "
+                        f"{audio.shape[0]} frames; esperado {mix.shape[0]}."
+                    )
+                mix += audio.astype(np.float64, copy=False)
+
+            peak = float(np.max(np.abs(mix)))
+            if peak > 0.999:
+                mix *= 0.999 / peak
+            sf.write(str(output_path), mix.astype(np.float32), reference_rate, subtype="PCM_24")
+            return output_path.resolve()
+
+        other_path = sum_stems(
+            [out / "other_raw.wav", out / "piano_raw.wav"],
+            out / "Other.wav",
+        )
+
+        mode_stem = {
+            1: "Vocals.wav",
+            2: "Drums.wav",
+            3: "Bass.wav",
+            4: "Guitar.wav",
+        }
+        raw_by_name = {path.name: path for path in generated_files}
+        raw_by_name["Other.wav"] = other_path
+
+        if mode == 5:
+            selected_files = [
+                out / "Drums.wav",
+                out / "Bass.wav",
+                out / "Guitar.wav",
+                out / "Vocals.wav",
+                other_path,
+            ]
+        else:
+            selected_name = mode_stem[mode]
+            playback_inputs = [
+                raw_by_name[name]
+                for name in ("Drums.wav", "Bass.wav", "Guitar.wav", "Vocals.wav", "other_raw.wav", "piano_raw.wav")
+                if name != selected_name
+            ]
+            playback_path = sum_stems(playback_inputs, out / "Playback.wav")
+            selected_files = [out / selected_name, playback_path]
+
+        files = [str(path.resolve()) for path in selected_files]
         timings["output_finalize_seconds"] = time.perf_counter() - phase_started
         publish_metrics()
-        write_reaper_status(status_file, "completed", 100, "Separação concluída", files)
+        write_reaper_status(
+            status_file, "completed", 100,
+            f"Separação concluída no modo {mode}", files
+        )
         return 0
     except Exception as exc:
         detail = traceback.format_exc()
