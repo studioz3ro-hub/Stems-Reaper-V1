@@ -30,7 +30,7 @@ a = Analysis(
 pyz = PYZ(a.pure)
 exe = EXE(
     pyz, a.scripts, a.binaries, a.datas, [],
-    name="Z3RO_Stem_Separator", debug=False,
+    name="Z3RO_Stem_Splitter", debug=False,
     bootloader_ignore_signals=False, strip=False, upx=False,
     console=False, disable_windowed_traceback=False,
 )
