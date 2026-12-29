@@ -517,7 +517,12 @@ def run_reaper_job(src_text: str, out_text: str, model_file: str, mode: int = 5)
                     candidate = target
             generated_files.append(candidate.resolve())
 
-        required_raw = {out / name for name in stem_names.values()}
+        expected_raw_names = (
+            set(stem_names.values())
+            if model_file == "htdemucs_6s.yaml"
+            else {"Drums.wav", "Bass.wav", "Vocals.wav", "other_raw.wav"}
+        )
+        required_raw = {out / name for name in expected_raw_names}
         actual_raw = {path.resolve() for path in generated_files}
         missing_raw = {path.name for path in required_raw if path.resolve() not in actual_raw}
         if missing_raw:
@@ -566,10 +571,10 @@ def run_reaper_job(src_text: str, out_text: str, model_file: str, mode: int = 5)
             sf.write(str(output_path), mix.astype(np.float32), reference_rate, subtype="PCM_24")
             return output_path.resolve()
 
-        other_path = sum_stems(
-            [out / "other_raw.wav", out / "piano_raw.wav"],
-            out / "Other.wav",
-        )
+        other_inputs = [out / "other_raw.wav"]
+        if (model_file == "htdemucs_6s.yaml":
+            other_inputs.append(out / "piano_raw.wav")
+        other_path = sum_stems(other_inputs, out / "Other.wav")
 
         mode_stem = {
             1: "Vocals.wav",
@@ -593,7 +598,7 @@ def run_reaper_job(src_text: str, out_text: str, model_file: str, mode: int = 5)
             playback_inputs = [
                 raw_by_name[name]
                 for name in ("Drums.wav", "Bass.wav", "Guitar.wav", "Vocals.wav", "other_raw.wav", "piano_raw.wav")
-                if name != selected_name
+                if name in raw_by_name and name != selected_name
             ]
             playback_path = sum_stems(playback_inputs, out / "Playback.wav")
             selected_files = [out / selected_name, playback_path]
