@@ -220,12 +220,12 @@ class App:
             self.events.put(("progress", 95))
             self.events.put(("status", "Separação concluída. Organizando os quatro arquivos WAV…"))
             files = []
-            timings["separation_seconds"] = time.perf_counter() - phase_started
-        publish_metrics()
-
-        phase_started = time.perf_counter()
-        stem_names = {"bass": "Bass.wav", "drums": "Drums.wav",
-                          "other": "Other.wav", "vocals": "Vocals.wav"}
+            stem_names = {
+                "bass": "Bass.wav",
+                "drums": "Drums.wav",
+                "other": "Other.wav",
+                "vocals": "Vocals.wav",
+            }
             for item in outputs or []:
                 candidate = Path(item)
                 if not candidate.is_absolute():
@@ -235,7 +235,7 @@ class App:
 
                 # Keep only the stem identity; remove source title and model suffix.
                 import re
-                match = re.search(r"\((Bass|Drums|Other|Vocals)\)", candidate.name, re.IGNORECASE)
+                match = re.search(r"\\((Bass|Drums|Other|Vocals)\\)", candidate.name, re.IGNORECASE)
                 if match:
                     target = out / stem_names[match.group(1).lower()]
                     if candidate.resolve() != target.resolve():
